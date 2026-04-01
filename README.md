@@ -56,6 +56,8 @@ if pybind11-stubgen cannot be found even after pip install, export PATH
 ```bash
 export PATH=/home/[user name]/.local/bin:$PATH
 ```
+On Ubuntu 24.04 and newer, the Python build bootstraps the vendor DDS runtime automatically during the wheel build. It downloads the required Ubuntu 20.04 compatibility packages into `.deps/` and bundles the needed shared libraries into the installed wheel.
+
 #### Build and install
 ```bash
 mkdir build
@@ -64,6 +66,8 @@ cmake .. -DBUILD_PYTHON_BINDING=on
 make
 sudo make install
 ```
+
+If you are consuming the SDK from another `uv` project through a local path dependency, `uv sync` is enough. You do not need to run `sudo ./install.sh` for the Python package path.
 
 ### Python example
 ```bash

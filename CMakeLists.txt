@@ -28,14 +28,23 @@ set(CMAKE_CXX_STANDARD 17)
 set(BOOSTER_SDK_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/include)
 set(BOOSTER_SDK_THIRD_PARTY_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/third_party/include)
 set(BOOSTER_SDK_VENDOR_RUNTIME_DIR ${PROJECT_SOURCE_DIR}/.deps/vendor-runtime)
+set(BOOSTER_SDK_VENDOR_COMPAT_DIR ${PROJECT_SOURCE_DIR}/.deps/vendor-compat)
 
 set(BOOSTER_SDK_CPU_ARCH ${CMAKE_SYSTEM_PROCESSOR})
 if(BOOSTER_SDK_CPU_ARCH STREQUAL "amd64")
     set(BOOSTER_SDK_CPU_ARCH x86_64)
 endif()
+if(BOOSTER_SDK_CPU_ARCH STREQUAL "arm64")
+    set(BOOSTER_SDK_CPU_ARCH aarch64)
+endif()
 
 set(BOOSTER_SDK_LIB_DIR ${PROJECT_SOURCE_DIR}/lib/${BOOSTER_SDK_CPU_ARCH})
 set(BOOSTER_SDK_THIRD_PARTY_LIB_DIR ${PROJECT_SOURCE_DIR}/third_party/lib/${BOOSTER_SDK_CPU_ARCH})
+set(BOOSTER_SDK_VENDOR_COMPAT_LIB_DIR ${BOOSTER_SDK_VENDOR_COMPAT_DIR}/prefix/usr/lib/${BOOSTER_SDK_CPU_ARCH}-linux-gnu)
+if(BOOSTER_SDK_CPU_ARCH STREQUAL "aarch64")
+    set(BOOSTER_SDK_VENDOR_COMPAT_LIB_DIR ${BOOSTER_SDK_VENDOR_COMPAT_DIR}/prefix/usr/lib/aarch64-linux-gnu)
+endif()
+set(BOOSTER_SDK_VENDOR_TINYXML2_REALPATH ${BOOSTER_SDK_VENDOR_COMPAT_LIB_DIR}/libtinyxml2.so.6.2.0)
 set(BOOSTER_SDK_RUNTIME_LIBS)
 set(BOOSTER_SDK_INSTALL_VENDOR_RUNTIME OFF)
 set(BOOSTER_SDK_LINK_LIBRARIES booster_robotics_sdk.a)
@@ -43,16 +52,27 @@ set(BOOSTER_SDK_EXTENSION_RUNTIME_LINKS)
 set(BOOSTER_SDK_BUILD_RPATH)
 set(BOOSTER_SDK_STUBGEN_LD_LIBRARY_PATH)
 
-if(EXISTS "${BOOSTER_SDK_VENDOR_RUNTIME_DIR}/libfastrtps.so.2.13")
+if(BUILD_PYTHON_BINDING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
+    message(STATUS "Python3 executable: ${Python3_EXECUTABLE}")
+
+    execute_process(
+        COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/bootstrap_vendor_runtime.py --sdk-root ${PROJECT_SOURCE_DIR}
+        RESULT_VARIABLE BOOSTER_SDK_BOOTSTRAP_RESULT
+    )
+    if(NOT BOOSTER_SDK_BOOTSTRAP_RESULT EQUAL 0)
+        message(FATAL_ERROR "Failed to prepare vendor runtime dependencies")
+    endif()
+
     set(BOOSTER_SDK_INSTALL_VENDOR_RUNTIME ON)
     list(APPEND BOOSTER_SDK_LINK_LIBRARIES
         fastrtps
         fastcdr
         libfoonathan_memory-0.7.3.a)
     set(BOOSTER_SDK_EXTENSION_RUNTIME_LINKS
-        ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libssl.so.1.1
-        ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libcrypto.so.1.1
-        ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libtinyxml2.so.6.2.0)
+        ${BOOSTER_SDK_VENDOR_COMPAT_LIB_DIR}/libssl.so.1.1
+        ${BOOSTER_SDK_VENDOR_COMPAT_LIB_DIR}/libcrypto.so.1.1
+        ${BOOSTER_SDK_VENDOR_TINYXML2_REALPATH})
     set(BOOSTER_SDK_BUILD_RPATH "${BOOSTER_SDK_VENDOR_RUNTIME_DIR};${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}")
     set(BOOSTER_SDK_STUBGEN_LD_LIBRARY_PATH "${BOOSTER_SDK_VENDOR_RUNTIME_DIR}:${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}")
 endif()
@@ -109,9 +129,6 @@ if(BUILD_EXAMPLES)
 endif()
 
 if(BUILD_PYTHON_BINDING)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
-    message(STATUS "Python3 executable: ${Python3_EXECUTABLE}")
-
     execute_process(
         COMMAND ${Python3_EXECUTABLE} -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
         OUTPUT_VARIABLE PYTHON_SITE_PACKAGES
@@ -150,9 +167,9 @@ if(BUILD_PYTHON_BINDING)
     if(BOOSTER_SDK_INSTALL_VENDOR_RUNTIME)
         install(FILES ${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}/libfastrtps.so DESTINATION ${SKBUILD_PLATLIB_DIR} RENAME libfastrtps.so.2.13)
         install(FILES ${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}/libfastcdr.so DESTINATION ${SKBUILD_PLATLIB_DIR} RENAME libfastcdr.so.2)
-        install(FILES ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libssl.so.1.1 DESTINATION ${SKBUILD_PLATLIB_DIR})
-        install(FILES ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libcrypto.so.1.1 DESTINATION ${SKBUILD_PLATLIB_DIR})
-        install(FILES ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libtinyxml2.so.6.2.0 DESTINATION ${SKBUILD_PLATLIB_DIR} RENAME libtinyxml2.so.6)
+        install(FILES ${BOOSTER_SDK_VENDOR_COMPAT_LIB_DIR}/libssl.so.1.1 DESTINATION ${SKBUILD_PLATLIB_DIR})
+        install(FILES ${BOOSTER_SDK_VENDOR_COMPAT_LIB_DIR}/libcrypto.so.1.1 DESTINATION ${SKBUILD_PLATLIB_DIR})
+        install(FILES ${BOOSTER_SDK_VENDOR_TINYXML2_REALPATH} DESTINATION ${SKBUILD_PLATLIB_DIR} RENAME libtinyxml2.so.6)
     else()
         install(FILES ${BOOSTER_SDK_RUNTIME_LIBS} DESTINATION ${SKBUILD_PLATLIB_DIR})
     endif()
