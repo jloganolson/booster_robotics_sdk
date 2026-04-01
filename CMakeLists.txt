@@ -27,7 +27,7 @@ set(CMAKE_CXX_STANDARD 17)
 
 set(BOOSTER_SDK_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/include)
 set(BOOSTER_SDK_THIRD_PARTY_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/third_party/include)
-set(BOOSTER_SDK_COMPAT_ROOT ${PROJECT_SOURCE_DIR}/.deps/runtime/prefix/usr)
+set(BOOSTER_SDK_VENDOR_RUNTIME_DIR ${PROJECT_SOURCE_DIR}/.deps/vendor-runtime)
 
 set(BOOSTER_SDK_CPU_ARCH ${CMAKE_SYSTEM_PROCESSOR})
 if(BOOSTER_SDK_CPU_ARCH STREQUAL "amd64")
@@ -36,30 +36,25 @@ endif()
 
 set(BOOSTER_SDK_LIB_DIR ${PROJECT_SOURCE_DIR}/lib/${BOOSTER_SDK_CPU_ARCH})
 set(BOOSTER_SDK_THIRD_PARTY_LIB_DIR ${PROJECT_SOURCE_DIR}/third_party/lib/${BOOSTER_SDK_CPU_ARCH})
-set(BOOSTER_SDK_SYSTEM_INCLUDE_DIR)
-set(BOOSTER_SDK_SYSTEM_LIB_DIRS)
 set(BOOSTER_SDK_RUNTIME_LIBS)
+set(BOOSTER_SDK_INSTALL_VENDOR_RUNTIME OFF)
 set(BOOSTER_SDK_LINK_LIBRARIES booster_robotics_sdk.a)
+set(BOOSTER_SDK_EXTENSION_RUNTIME_LINKS)
 set(BOOSTER_SDK_BUILD_RPATH)
 set(BOOSTER_SDK_STUBGEN_LD_LIBRARY_PATH)
 
-if(EXISTS "${BOOSTER_SDK_COMPAT_ROOT}/lib/libfastrtps.so")
-    set(BOOSTER_SDK_SYSTEM_INCLUDE_DIR ${BOOSTER_SDK_COMPAT_ROOT}/include)
-    set(BOOSTER_SDK_SYSTEM_LIB_DIRS
-        ${BOOSTER_SDK_COMPAT_ROOT}/lib
-        ${BOOSTER_SDK_COMPAT_ROOT}/lib/${BOOSTER_SDK_CPU_ARCH}-linux-gnu)
+if(EXISTS "${BOOSTER_SDK_VENDOR_RUNTIME_DIR}/libfastrtps.so.2.13")
+    set(BOOSTER_SDK_INSTALL_VENDOR_RUNTIME ON)
     list(APPEND BOOSTER_SDK_LINK_LIBRARIES
         fastrtps
         fastcdr
-        foonathan_memory)
-    set(BOOSTER_SDK_RUNTIME_LIBS
-        ${BOOSTER_SDK_COMPAT_ROOT}/lib/libfastrtps.so.2.13
-        ${BOOSTER_SDK_COMPAT_ROOT}/lib/libfastrtps.so.2.13.6
-        ${BOOSTER_SDK_COMPAT_ROOT}/lib/libfastcdr.so.2
-        ${BOOSTER_SDK_COMPAT_ROOT}/lib/libfastcdr.so.2.2.6
-        ${BOOSTER_SDK_COMPAT_ROOT}/lib/${BOOSTER_SDK_CPU_ARCH}-linux-gnu/libfoonathan_memory.so.0.7.3)
-    list(JOIN BOOSTER_SDK_SYSTEM_LIB_DIRS ";" BOOSTER_SDK_BUILD_RPATH)
-    list(JOIN BOOSTER_SDK_SYSTEM_LIB_DIRS ":" BOOSTER_SDK_STUBGEN_LD_LIBRARY_PATH)
+        libfoonathan_memory-0.7.3.a)
+    set(BOOSTER_SDK_EXTENSION_RUNTIME_LINKS
+        ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libssl.so.1.1
+        ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libcrypto.so.1.1
+        ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libtinyxml2.so.6.2.0)
+    set(BOOSTER_SDK_BUILD_RPATH "${BOOSTER_SDK_VENDOR_RUNTIME_DIR};${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}")
+    set(BOOSTER_SDK_STUBGEN_LD_LIBRARY_PATH "${BOOSTER_SDK_VENDOR_RUNTIME_DIR}:${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}")
 endif()
 
 if(EXISTS "${PROJECT_SOURCE_DIR}/third_party/lib/${BOOSTER_SDK_CPU_ARCH}/20")
@@ -68,7 +63,7 @@ elseif(EXISTS "${PROJECT_SOURCE_DIR}/third_party/lib/${BOOSTER_SDK_CPU_ARCH}/22"
     set(BOOSTER_SDK_THIRD_PARTY_LIB_DIR ${PROJECT_SOURCE_DIR}/third_party/lib/${BOOSTER_SDK_CPU_ARCH}/22)
 endif()
 
-if(NOT BOOSTER_SDK_SYSTEM_INCLUDE_DIR)
+if(NOT BOOSTER_SDK_BUILD_RPATH)
     list(APPEND BOOSTER_SDK_LINK_LIBRARIES
         fastrtps
         fastcdr
@@ -81,11 +76,9 @@ endif()
 include_directories(
     BEFORE
     ${BOOSTER_SDK_INCLUDE_DIR}
-    ${BOOSTER_SDK_SYSTEM_INCLUDE_DIR}
     ${BOOSTER_SDK_THIRD_PARTY_INCLUDE_DIR})
 link_directories(
     ${BOOSTER_SDK_LIB_DIR}
-    ${BOOSTER_SDK_SYSTEM_LIB_DIRS}
     ${BOOSTER_SDK_THIRD_PARTY_LIB_DIR})
 
 if(BUILD_EXAMPLES)
@@ -130,13 +123,13 @@ if(BUILD_PYTHON_BINDING)
 
     python3_add_library(booster_robotics_sdk_python MODULE python/binding.cpp WITH_SOABI)
     target_link_options(booster_robotics_sdk_python PRIVATE "-Wl,--no-as-needed")
-    target_link_libraries(booster_robotics_sdk_python PRIVATE pybind11::headers ${BOOSTER_SDK_LINK_LIBRARIES})
+    target_link_libraries(booster_robotics_sdk_python PRIVATE pybind11::headers ${BOOSTER_SDK_LINK_LIBRARIES} ${BOOSTER_SDK_EXTENSION_RUNTIME_LINKS})
 
     target_compile_definitions(booster_robotics_sdk_python PRIVATE VERSION_INFO=${PROJECT_VERSION})
     set_target_properties(
         booster_robotics_sdk_python
         PROPERTIES
-            BUILD_RPATH "${BOOSTER_SDK_BUILD_RPATH};${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}"
+            BUILD_RPATH "${BOOSTER_SDK_BUILD_RPATH}"
             INSTALL_RPATH "$ORIGIN")
 
     find_program(PYBIND11_STUBGEN_EXECUTABLE pybind11-stubgen)
@@ -149,11 +142,19 @@ if(BUILD_PYTHON_BINDING)
         POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E env
             "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}"
-            "LD_LIBRARY_PATH=${BOOSTER_SDK_STUBGEN_LD_LIBRARY_PATH}:${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}"
+            "LD_LIBRARY_PATH=${BOOSTER_SDK_STUBGEN_LD_LIBRARY_PATH}"
             pybind11-stubgen -o ${CMAKE_CURRENT_BINARY_DIR} booster_robotics_sdk_python
     )
 
     install(TARGETS booster_robotics_sdk_python LIBRARY DESTINATION ${SKBUILD_PLATLIB_DIR})
-    install(FILES ${BOOSTER_SDK_RUNTIME_LIBS} DESTINATION ${SKBUILD_PLATLIB_DIR})
+    if(BOOSTER_SDK_INSTALL_VENDOR_RUNTIME)
+        install(FILES ${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}/libfastrtps.so DESTINATION ${SKBUILD_PLATLIB_DIR} RENAME libfastrtps.so.2.13)
+        install(FILES ${BOOSTER_SDK_THIRD_PARTY_LIB_DIR}/libfastcdr.so DESTINATION ${SKBUILD_PLATLIB_DIR} RENAME libfastcdr.so.2)
+        install(FILES ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libssl.so.1.1 DESTINATION ${SKBUILD_PLATLIB_DIR})
+        install(FILES ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libcrypto.so.1.1 DESTINATION ${SKBUILD_PLATLIB_DIR})
+        install(FILES ${PROJECT_SOURCE_DIR}/.deps/vendor-compat/prefix/usr/lib/x86_64-linux-gnu/libtinyxml2.so.6.2.0 DESTINATION ${SKBUILD_PLATLIB_DIR} RENAME libtinyxml2.so.6)
+    else()
+        install(FILES ${BOOSTER_SDK_RUNTIME_LIBS} DESTINATION ${SKBUILD_PLATLIB_DIR})
+    endif()
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/booster_robotics_sdk_python.pyi DESTINATION ${SKBUILD_PLATLIB_DIR} OPTIONAL)    
 endif()
