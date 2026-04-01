@@ -31,6 +31,7 @@ test = ["pytest"]
 [tool.scikit-build]
 wheel.expand-macos-universal-tags = true
 cmake.define.BUILD_PYTHON_BINDING = "ON"
+cmake.define.BUILD_EXAMPLES = "OFF"
 
 
 [tool.pytest.ini_options]
